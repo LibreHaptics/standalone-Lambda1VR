@@ -4,7 +4,7 @@
   "name": "Lambda1VR (Half-Life VR)",
   "version": "1.7.4.2",
   "author": "LibreHaptics / Team Beef",
-  "description": "Modified Xash3D VR engine with native LibreHaptics support (weapon recoil, directional damage, explosions, HEV suit, heartbeat, and .lhfx overrides).",
+  "description": "Half-Life VR with full-body haptics. Feel weapon recoil, directional damage, explosions, HEV suit feedback, and low-health heartbeat.",
   "protocols": ["LH Native"],
   "categories": ["standalone"],
   "targets": {
