@@ -73,3 +73,5 @@ assets/AoMDC/models/gmgeneral_display.aomdc
 Projects/Android/build/
 !librehaptics-mod.json
 !haptics/**/*.json
+!Projects/Android/libs/arm64-v8a/libopenxr_loader_meta.so
+!Projects/AndroidPrebuilt/jni/libopenxr_loader.so
