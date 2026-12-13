@@ -126,6 +126,10 @@ void LH_L1VR_ProcessFrameState(
 
 bool LH_L1VR_TriggerTestEffect(const char *effect_name, bool is_left_handed, bool is_stabilised);
 
+#ifdef LH_STANDALONE_TEST
+void LH_L1VR_SetTestNowMs(uint64_t now_ms);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

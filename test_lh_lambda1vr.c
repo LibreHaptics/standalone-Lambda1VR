@@ -206,11 +206,12 @@ static void test_damage_wire_and_types(void) {
     EXPECT_TRUE(rx[0].bus_id == LH_BUS_CRITICAL_IMPACT, "CriticalImpact bus");
     EXPECT_NEAR(rx[0].entry_pos[0], 1.0f, 0.02f, "Right flank pure cylinder X=+1.0");
     EXPECT_NEAR(rx[0].entry_pos[2], 0.0f, 0.02f, "Right flank pure cylinder Z=0.0");
-    EXPECT_TRUE((rx[0].flags & LH_FLAG_PENETRATION) != 0, "Penetration flag");
-    EXPECT_TRUE((rx[0].flags & LH_FLAG_PREFER_EMS) != 0, "Bullet damage explicitly sets PREFER_EMS");
-    EXPECT_TRUE((rx[0].flags & LH_FLAG_SUPPRESS_EMS) == 0, "Bullet damage does not set SUPPRESS_EMS");
+    EXPECT_TRUE((rx[0].flags & LH_FLAG_PENETRATION) == 0, "C.1 bullet must NOT set fake PENETRATION flag");
+    EXPECT_TRUE((rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && (rx[0].flags & LH_FLAG_PREFER_EMS) == 0, "Bullet torso sets SUPPRESS_EMS");
+    EXPECT_TRUE(rx[0].payload.synth.decay_ms >= 95.0f, "Bullet torso decay >= 95 ms");
+    EXPECT_TRUE(rx[0].payload.synth.effect_hash == lh_fnv1a_hash("DamageBullet"), "DamageBullet hash");
 
-    /* 2. Blast damage: pure vibro (SUPPRESS_EMS), low sub-bass freq, bypass limiter */
+    /* 2. Blast damage: pure vibro (SUPPRESS_EMS), low sub-bass freq, bypass limiter, DamageExplosion hash */
     const float origin[3] = { 0, 0, 0 };
     const float from_front[3] = { 90, 0, 10 };
     LH_L1VR_ProcessDamage(0, 45, (1u << 6), from_front, origin, 28.0f, 0.0f, 0);
@@ -220,15 +221,17 @@ static void test_damage_wire_and_types(void) {
     EXPECT_TRUE((rx[0].flags & LH_FLAG_BYPASS_LIMITER) != 0, "Bypass limiter on blast");
     EXPECT_TRUE((rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0, "Blast explicitly sets SUPPRESS_EMS");
     EXPECT_TRUE((rx[0].flags & LH_FLAG_PREFER_EMS) == 0, "Blast does not set PREFER_EMS");
+    EXPECT_TRUE(rx[0].payload.synth.effect_hash == lh_fnv1a_hash("DamageExplosion"), "DamageExplosion hash");
 
-    /* 3. Shock damage: square wave + dual EMS arms, all PREFER_EMS */
+    /* 3. Shock damage: square wave torso SUPPRESS_EMS + dual EMS arms PREFER_EMS, DamageShock hash */
     LH_L1VR_ProcessDamage(0, 25, (1u << 8), from_front, origin, 28.0f, 0.0f, 0);
     n = recv_packets(rx, 8);
     EXPECT_TRUE(n == 3, "Shock emits torso + left arm + right arm");
     EXPECT_TRUE(rx[0].payload.synth.wave_shape == LH_WAVE_SQUARE, "Shock square wave");
-    EXPECT_TRUE((rx[0].flags & LH_FLAG_PREFER_EMS) != 0, "Shock torso sets PREFER_EMS");
+    EXPECT_TRUE((rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0, "Shock torso sets SUPPRESS_EMS");
     EXPECT_TRUE(rx[1].zone_hint == LH_ZONE_ARM_LEFT && rx[2].zone_hint == LH_ZONE_ARM_RIGHT, "Dual EMS arms");
     EXPECT_TRUE((rx[1].flags & LH_FLAG_PREFER_EMS) != 0 && (rx[2].flags & LH_FLAG_PREFER_EMS) != 0, "Shock arms set PREFER_EMS");
+    EXPECT_TRUE(rx[0].payload.synth.effect_hash == lh_fnv1a_hash("DamageShock"), "DamageShock hash");
 
     /* 4. Fall damage: feet + lower waist, both SUPPRESS_EMS */
     LH_L1VR_ProcessDamage(0, 30, (1u << 5), origin, origin, 28.0f, 0.0f, 0);
@@ -236,30 +239,33 @@ static void test_damage_wire_and_types(void) {
     EXPECT_TRUE(n == 2, "Fall emits feet + waist");
     EXPECT_TRUE(rx[0].zone_hint == LH_ZONE_FEET, "Feet zone");
     EXPECT_TRUE((rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && (rx[1].flags & LH_FLAG_SUPPRESS_EMS) != 0, "Fall sets SUPPRESS_EMS");
+    EXPECT_TRUE(rx[0].payload.synth.effect_hash == lh_fnv1a_hash("DamageFall"), "DamageFall hash");
 
-    /* 5. Environmental damage (Burn, Drown, Radiation) -> SUPPRESS_EMS; Slash -> PREFER_EMS */
+    /* 5. Environmental & Slash torso damage -> always SUPPRESS_EMS on torso, distinct hashes */
     LH_L1VR_ProcessDamage(0, 12, (1u << 3), from_front, origin, 28.0f, 0.0f, 0); /* DMG_BURN */
     n = recv_packets(rx, 8);
-    EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0, "Burn sets SUPPRESS_EMS");
+    EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("DamageBurn"), "DamageBurn");
 
     LH_L1VR_ProcessDamage(0, 10, (1u << 14), origin, origin, 28.0f, 0.0f, 0); /* DMG_DROWN */
     n = recv_packets(rx, 8);
-    EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0, "Drown sets SUPPRESS_EMS");
+    EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("DamageDrown"), "DamageDrown");
 
     LH_L1VR_ProcessDamage(0, 10, (1u << 18), from_front, origin, 28.0f, 0.0f, 0); /* DMG_RADIATION */
     n = recv_packets(rx, 8);
-    EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0, "Radiation sets SUPPRESS_EMS");
+    EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("DamageAcid"), "DamageAcid");
 
     LH_L1VR_ProcessDamage(0, 15, (1u << 2), from_front, origin, 28.0f, 0.0f, 0); /* DMG_SLASH */
     n = recv_packets(rx, 8);
-    EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_PREFER_EMS) != 0, "Slash sets PREFER_EMS");
+    EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("DamageMelee"), "DamageMelee torso SUPPRESS_EMS");
 
-    /* 6. Armor shatter accent */
+    /* 6. Armor shatter accent: separate ArmorBreak datagram */
     LH_L1VR_ProcessDamage(10, 5, (1u << 1), from_front, origin, 28.0f, 0.0f, 10);
     n = recv_packets(rx, 8);
-    EXPECT_TRUE(n == 2, "Armor shatter adds shatter accent packet");
-    EXPECT_TRUE((rx[0].flags & LH_FLAG_PREFER_EMS) != 0, "Bullet penetrating shattered armor sets PREFER_EMS");
-    EXPECT_TRUE((rx[1].flags & LH_FLAG_SUPPRESS_EMS) != 0, "HEV shatter accent sets SUPPRESS_EMS");
+    EXPECT_TRUE(n == 1 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("DamageBullet"), "Bullet precedes ArmorBreak");
+    EXPECT_TRUE((rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0, "Bullet torso SUPPRESS_EMS");
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 1 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("ArmorBreak"), "Distinct ArmorBreak datagram");
+    EXPECT_TRUE((rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0, "HEV shatter accent sets SUPPRESS_EMS");
 
     g_tests_passed++;
 }
@@ -278,8 +284,8 @@ static void test_weapons_and_handedness(void) {
     EXPECT_TRUE(rx[0].bus_id == LH_BUS_WEAPON_RECOIL, "WeaponRecoil bus");
     EXPECT_TRUE((rx[0].flags & LH_FLAG_PREFER_EMS) != 0, "Glock arm sets PREFER_EMS");
     EXPECT_TRUE((rx[1].flags & LH_FLAG_SUPPRESS_EMS) != 0, "Glock shoulder vest sets SUPPRESS_EMS");
-    EXPECT_TRUE(rx[1].payload.synth.decay_ms >= 58.0f && rx[1].spread_radius >= 0.35f,
-                "Glock shoulder kick honors min 58ms decay and wider vest spread");
+    EXPECT_TRUE(rx[1].payload.synth.decay_ms >= 85.0f, "Glock shoulder kick honors min 85ms decay");
+    EXPECT_NEAR(rx[1].spread_radius, 0.34f, 0.01f, "Glock shoulder differentiated spread 0.34");
 
     /* 2. Left-handed MP5 with 2H stabilisation -> Left arm + Left shoulder + Right off-hand! */
     EXPECT_TRUE(LH_L1VR_ProcessWeaponEvent("events/mp5.sc", 0.0f, 0, 0, 0, true, true), "MP5 2H left");
@@ -289,7 +295,8 @@ static void test_weapons_and_handedness(void) {
     EXPECT_TRUE((rx[0].flags & LH_FLAG_PREFER_EMS) != 0, "MP5 dominant arm sets PREFER_EMS");
     EXPECT_TRUE(rx[1].zone_hint == LH_ZONE_TORSO && rx[1].entry_pos[0] < 0.0f, "Left shoulder");
     EXPECT_TRUE((rx[1].flags & LH_FLAG_SUPPRESS_EMS) != 0, "MP5 shoulder sets SUPPRESS_EMS");
-    EXPECT_TRUE(rx[1].payload.synth.decay_ms >= 58.0f, "MP5 shoulder honors min 58ms decay");
+    EXPECT_TRUE(rx[1].payload.synth.decay_ms >= 85.0f, "MP5 shoulder honors min 85ms decay");
+    EXPECT_NEAR(rx[1].spread_radius, 0.46f, 0.01f, "MP5 shoulder spread 0.46");
     EXPECT_TRUE(rx[2].zone_hint == LH_ZONE_ARM_RIGHT && rx[2].entry_pos[0] > 1.0f, "Right support arm");
     EXPECT_TRUE((rx[2].flags & LH_FLAG_PREFER_EMS) != 0, "MP5 support arm sets PREFER_EMS");
 
@@ -396,10 +403,15 @@ static void test_sounds_explosions_and_frame_systems(void) {
     EXPECT_TRUE(LH_L1VR_TriggerTestEffect("geiger", false, false), "Geiger test");
     n = recv_packets(rx, 8);
     EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0, "Geiger sets SUPPRESS_EMS");
+    EXPECT_TRUE(rx[0].zone_hint == LH_ZONE_ARM_RIGHT, "Geiger right-handed on ARM_RIGHT");
+    EXPECT_NEAR(rx[0].entry_pos[0], 1.40f, 0.01f, "Geiger canonical arm X=+1.40");
+    EXPECT_NEAR(rx[0].entry_pos[1], 0.35f, 0.01f, "Geiger canonical arm Y=0.35");
+    EXPECT_NEAR(rx[0].entry_pos[2], 0.25f, 0.01f, "Geiger canonical arm Z=0.25");
 
     EXPECT_TRUE(LH_L1VR_TriggerTestEffect("hev", false, false), "HEV test");
     n = recv_packets(rx, 8);
-    EXPECT_TRUE(n == 2 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && (rx[1].flags & LH_FLAG_SUPPRESS_EMS) != 0, "HEV suit sets SUPPRESS_EMS");
+    EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0, "HEV suit single central SUPPRESS_EMS");
+    EXPECT_NEAR(rx[0].entry_pos[2], 0.0f, 0.01f, "HEV suit central Z=0.0");
 
     /* Pause in menu -> zero packets */
     LH_L1VR_ProcessFrameState(2500, false, false, 10, 0, true, vel_still, false, false, true);
@@ -502,11 +514,10 @@ static void test_item_pickup_bounded_buffer(void) {
     LH_L1VR_OnUserMessage("ItemPickup", (int)sizeof(suit_no_nul), suit_no_nul);
 
     size_t n = recv_packets(rx, 8);
-    EXPECT_TRUE(n == 2, "Un-terminated 9-byte 'item_suit' detected as HEV suit equip (2 packets)");
-    EXPECT_TRUE(rx[0].bus_id == LH_BUS_PLAYER_VITALS && rx[1].bus_id == LH_BUS_PLAYER_VITALS,
-                "HEV suit packets on PlayerVitals bus");
-    EXPECT_TRUE((rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && (rx[1].flags & LH_FLAG_SUPPRESS_EMS) != 0,
-                "HEV suit packets suppress EMS");
+    EXPECT_TRUE(n == 1, "Un-terminated 9-byte 'item_suit' detected as single central HEV suit equip");
+    EXPECT_TRUE(rx[0].bus_id == LH_BUS_PLAYER_VITALS, "HEV suit packet on PlayerVitals bus");
+    EXPECT_TRUE((rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0, "HEV suit packet suppresses EMS");
+    EXPECT_NEAR(rx[0].entry_pos[2], 0.0f, 0.01f, "HEV suit packet central Z=0.0");
 
     /* 2. Buffer where 'item_suit' only appears PAST size -> must NOT read beyond size */
     const char bounded_probe[] = "ammo_9mm_item_suit";
@@ -564,6 +575,135 @@ static void test_effect_hash_and_flashlight(void) {
     g_tests_passed++;
 }
 
+static void test_wave6_c2_tags_egon_anti_tetanus_and_clamps(void) {
+    LH_L1VR_ResetState();
+    drain_rx();
+    LH_EventPacket rx[8];
+
+    /* 1. SetActiveGame sent on LH_L1VR_Init */
+    LH_L1VR_Init();
+    size_t n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 1 && rx[0].payload_type == LH_PAYLOAD_CONTROL, "Init emits Control packet");
+    EXPECT_TRUE(rx[0].payload.control.control_op == LH_CONTROL_SET_ACTIVE_GAME, "Init sets active game");
+    EXPECT_TRUE(memcmp(rx[0].payload.control.data.game_id, "standalone-Lambda1VR", 20) == 0, "game_id standalone-Lambda1VR");
+
+    /* 2. Headshot, BarnacleBite, HeadcrabBite -> 2 packets (HEAD + collarbone TORSO), all SUPPRESS_EMS */
+    const float origin[3] = { 0.0f, 0.0f, 0.0f };
+    const float head_from[3] = { 60.0f, 0.0f, 36.0f };
+    EXPECT_TRUE(LH_L1VR_ProcessDamage(0, 35, (1u << 1), head_from, origin, 28.0f, 0.0f, 0), "Headshot");
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 2 && rx[0].zone_hint == LH_ZONE_HEAD && rx[1].zone_hint == LH_ZONE_TORSO, "Headshot HEAD + collarbone TORSO");
+    EXPECT_TRUE((rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && (rx[1].flags & LH_FLAG_SUPPRESS_EMS) != 0, "Headshot SUPPRESS_EMS");
+    EXPECT_TRUE(rx[0].payload.synth.effect_hash == lh_fnv1a_hash("DamageHeadshot"), "DamageHeadshot hash");
+
+    EXPECT_TRUE(LH_L1VR_ProcessSound("barnacle/bcl_bite1.wav", origin, true, origin, 28.0f, 0.0f, false, false, false, 1.0f), "BarnacleBite");
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 2 && rx[0].zone_hint == LH_ZONE_HEAD && rx[1].zone_hint == LH_ZONE_TORSO, "Barnacle HEAD + collarbone TORSO");
+    EXPECT_TRUE((rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && (rx[1].flags & LH_FLAG_SUPPRESS_EMS) != 0, "Barnacle SUPPRESS_EMS");
+
+    EXPECT_TRUE(LH_L1VR_ProcessSound("headcrab/hc_headbite.wav", origin, true, origin, 28.0f, 0.0f, false, false, false, 1.0f), "HeadcrabBite");
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 2 && rx[0].zone_hint == LH_ZONE_HEAD && rx[1].zone_hint == LH_ZONE_TORSO, "Headcrab HEAD + collarbone TORSO");
+    EXPECT_TRUE((rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0 && (rx[1].flags & LH_FLAG_SUPPRESS_EMS) != 0, "Headcrab SUPPRESS_EMS");
+
+    /* 3. Heavy torso piercing bullet (dmg=60) -> C.2 Trajectory with zeroed 0x38..0x3F */
+    const float front_from[3] = { 100.0f, 0.0f, 10.0f };
+    EXPECT_TRUE(LH_L1VR_ProcessDamage(0, 60, (1u << 1), front_from, origin, 28.0f, 0.0f, 0), "Heavy piercing C.2");
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 1 && (rx[0].flags & LH_FLAG_PENETRATION) != 0 && (rx[0].flags & LH_FLAG_SUPPRESS_EMS) != 0, "C.2 penetration torso");
+    EXPECT_NEAR(rx[0].payload.trajectory.exit_dir[2], -1.0f, 0.08f, "C.2 exit_dir Z=-1");
+    EXPECT_TRUE(rx[0].payload.trajectory.exit_energy > 0.50f, "C.2 exit_energy");
+    for (size_t i = 0; i < 8; ++i) {
+        EXPECT_TRUE(rx[0].payload.trajectory.reserved[i] == 0u, "C.2 reserved 0x38..0x3F strictly zero");
+    }
+
+    /* 4. Relaxed clamps: lh_make_parametric supports energy=2.0, glide=-450, decay=2000 */
+    LH_EventPacket wide = lh_make_parametric(
+        LH_BUS_CRITICAL_IMPACT, LH_ZONE_TORSO, LH_FLAG_SUPPRESS_EMS,
+        0.0f, 0.0f, 1.0f, 0.45f, 2.0f, 0.9f, 120.0f, -450.0f, 2000.0f, LH_WAVE_SQUARE, 0x12345678u
+    );
+    EXPECT_NEAR(wide.payload.synth.energy, 2.0f, 0.001f, "Energy allows 2.0f");
+    EXPECT_NEAR(wide.payload.synth.freq_glide_hz, -450.0f, 0.01f, "Glide allows -450 Hz");
+    EXPECT_NEAR(wide.payload.synth.decay_ms, 2000.0f, 0.01f, "Decay allows 2000 ms");
+
+    /* 5. EgonSustain Anti-Tetanus: sustained vibro + >=220ms EMS off-gap + StopByHash on egon_stop.sc */
+    LH_L1VR_ResetState();
+    drain_rx();
+    const float vel0[3] = { 0.0f, 0.0f, 0.0f };
+    LH_L1VR_SetTestNowMs(50000ULL);
+    EXPECT_TRUE(LH_L1VR_ProcessWeaponEvent("events/egon_fire.sc", 0.0f, 0, 0, 0, false, false), "Egon start");
+    drain_rx();
+
+    LH_L1VR_SetTestNowMs(50070ULL);
+    LH_L1VR_ProcessFrameState(50070ULL, true, false, 100, 0, true, vel0, false, false, false);
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 2, "Egon +70ms emits sustained vibro only (arm + torso)");
+    for (size_t i = 0; i < n; ++i) {
+        EXPECT_TRUE((rx[i].flags & LH_FLAG_SUPPRESS_EMS) != 0 && (rx[i].flags & LH_FLAG_SUSTAINED) != 0, "Egon vibro sustained flags");
+    }
+
+    LH_L1VR_SetTestNowMs(50290ULL);
+    LH_L1VR_ProcessFrameState(50290ULL, true, false, 100, 0, true, vel0, false, false, false);
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 3, "Egon +290ms emits vibro + pulsed EMS arm");
+    EXPECT_TRUE((rx[2].flags & LH_FLAG_PREFER_EMS) != 0 && (rx[2].flags & LH_FLAG_SUPPRESS_VIBRO) != 0, "Egon pulsed EMS flags");
+    EXPECT_TRUE(rx[2].payload.synth.decay_ms <= 60.0f, "Egon pulsed EMS short decay (gap >= 230ms)");
+
+    EXPECT_TRUE(!LH_L1VR_ProcessWeaponEvent("events/egon_stop.sc", 0.0f, 0, 0, 0, false, false), "Egon stop returns false");
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 1 && rx[0].payload_type == LH_PAYLOAD_CONTROL &&
+                rx[0].payload.control.control_op == LH_CONTROL_STOP_BY_HASH &&
+                rx[0].payload.control.data.stop.effect_hash == lh_fnv1a_hash("EgonSustain"), "Egon stop emits StopByHash");
+
+    /* 6. lh_test canonical live tags: heartbeat -> HeartbeatLub, longjump -> XenLongJump, death -> PlayerDeath */
+    EXPECT_TRUE(LH_L1VR_TriggerTestEffect("heartbeat", false, false), "test heartbeat");
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 1 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("HeartbeatLub"), "HeartbeatLub canonical tag");
+    EXPECT_TRUE(LH_L1VR_TriggerTestEffect("longjump", false, false), "test longjump");
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 1 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("XenLongJump"), "XenLongJump canonical tag");
+    EXPECT_TRUE(LH_L1VR_TriggerTestEffect("death", false, false), "test death");
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 1 && rx[0].payload.synth.effect_hash == lh_fnv1a_hash("PlayerDeath"), "PlayerDeath canonical tag");
+
+    /* 7. Overhead area/elemental damage preserves specific tag + TORSO zone (no DamageHeadshot override) */
+    LH_L1VR_ResetState();
+    drain_rx();
+    {
+        const float above_from[3] = { 30.0f, 0.0f, 50.0f };
+        EXPECT_TRUE(LH_L1VR_ProcessDamage(0, 35, (1u << 6), above_from, origin, 28.0f, 0.0f, 0), "Overhead blast");
+        n = recv_packets(rx, 8);
+        EXPECT_TRUE(n == 1 && rx[0].zone_hint == LH_ZONE_TORSO &&
+                    (rx[0].flags & LH_FLAG_HEADSHOT) == 0u &&
+                    rx[0].payload.synth.effect_hash == lh_fnv1a_hash("DamageExplosion"),
+                    "Explosion from above keeps DamageExplosion and LH_ZONE_TORSO");
+
+        EXPECT_TRUE(LH_L1VR_ProcessDamage(0, 15, (1u << 3), above_from, origin, 28.0f, 0.0f, 0), "Overhead burn");
+        n = recv_packets(rx, 8);
+        EXPECT_TRUE(n == 1 && rx[0].zone_hint == LH_ZONE_TORSO &&
+                    (rx[0].flags & LH_FLAG_HEADSHOT) == 0u &&
+                    rx[0].payload.synth.effect_hash == lh_fnv1a_hash("DamageBurn"),
+                    "Burn from above keeps DamageBurn and LH_ZONE_TORSO");
+    }
+
+    /* 8. LH_L1VR_ResetState stops active EgonSustain before zeroing state */
+    LH_L1VR_SetTestNowMs(60000ULL);
+    EXPECT_TRUE(LH_L1VR_ProcessWeaponEvent("events/egon_fire.sc", 0.0f, 0, 0, 0, false, false), "Egon start before ResetState");
+    drain_rx();
+    LH_L1VR_SetTestNowMs(60070ULL);
+    LH_L1VR_ProcessFrameState(60070ULL, true, false, 100, 0, true, vel0, false, false, false);
+    drain_rx();
+    LH_L1VR_ResetState();
+    n = recv_packets(rx, 8);
+    EXPECT_TRUE(n == 1 && rx[0].payload_type == LH_PAYLOAD_CONTROL &&
+                rx[0].payload.control.control_op == LH_CONTROL_STOP_BY_HASH &&
+                rx[0].payload.control.data.stop.effect_hash == lh_fnv1a_hash("EgonSustain"),
+                "LH_L1VR_ResetState emits StopByHash for active EgonSustain");
+
+    LH_L1VR_SetTestNowMs(0ULL);
+    g_tests_passed++;
+}
+
 int main(void) {
     printf("=== Lambda1VR LibreHaptics Native C99 & UDP Loopback Test Suite ===\n");
     setup_loopback_rx();
@@ -578,6 +718,7 @@ int main(void) {
     test_multiplayer_sound_and_charger_distance_filters();
     test_item_pickup_bounded_buffer();
     test_effect_hash_and_flashlight();
+    test_wave6_c2_tags_egon_anti_tetanus_and_clamps();
 
     LH_L1VR_Shutdown();
     if (g_rx_fd >= 0) close(g_rx_fd);
