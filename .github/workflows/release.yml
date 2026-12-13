@@ -1,0 +1,34 @@
+name: Build & Release APK
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.7.4.3)"
+        required: false
+        default: ""
+      publish_release:
+        description: "Publish GitHub Release (false = test artifact only)"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    uses: LibreHaptics/.github/.github/workflows/reusable-android-mod-release.yml@main
+    with:
+      build_script: "./build_lambda1vr_lh.sh"
+      apk_glob: "Projects/Android/build/outputs/apk/release/lambda1vr-release.apk"
+      release_asset_prefix: "Lambda1VR"
+      compile_sdk: "32"
+      ndk_version: "25.1.8937393"
+      build_tools_version: "34.0.0"
+      submodules: "recursive"
+      tag: ${{ inputs.tag }}
+      publish_release: ${{ github.event_name == 'push' || inputs.publish_release }}
+    secrets: inherit
