@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "id": "standalone-Lambda1VR",
   "name": "Lambda1VR (Half-Life VR)",
-  "version": "1.7.4.2",
+  "version": "1.7.4.3",
   "author": "LibreHaptics / Team Beef",
   "description": "Half-Life VR with full-body haptics. Feel weapon recoil, directional damage, explosions, HEV suit feedback, and low-health heartbeat.",
   "protocols": ["LH Native"],
@@ -25,7 +25,7 @@
         "steps": [
           {
             "kind": "apk",
-            "fileName": "Lambda1VR-1.7.4.2-arm64.apk",
+            "fileName": "Lambda1VR-1.7.4.3-arm64.apk",
             "assetPattern": "Lambda1VR-*-arm64.apk",
             "downloadUrl": "",
             "sha256": "",
