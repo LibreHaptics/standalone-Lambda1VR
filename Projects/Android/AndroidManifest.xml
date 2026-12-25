@@ -2,8 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
 	xmlns:tools="http://schemas.android.com/tools"
 	package="com.drbeef.lambda1vr"
-	android:versionCode="42"
-	android:versionName="1.7.4.3"
+	android:versionCode="43"
+	android:versionName="1.7.4.4"
 	android:installLocation="auto" >
 
 	<!-- Tell the system this app requires OpenGL ES 3.1. -->
@@ -22,6 +22,9 @@
 	<!-- Android 11+ package visibility for LibreHaptics Player Lite (:loom_service OOM binding) -->
 	<queries>
 		<package android:name="org.librehaptics.player.quest" />
+		<intent>
+			<action android:name="org.librehaptics.player.quest.BIND_LOOM_SERVICE" />
+		</intent>
 	</queries>
 
 
