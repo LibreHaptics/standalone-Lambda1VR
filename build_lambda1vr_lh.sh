@@ -18,7 +18,7 @@ gcc -std=c99 -Wall -Wextra -Werror -O2 -DLH_STANDALONE_TEST \
     -I"${ROOT_DIR}/Projects/Android/jni/src/Lambda1VR" \
     "${ROOT_DIR}/test_lh_lambda1vr.c" \
     "${ROOT_DIR}/Projects/Android/jni/src/Lambda1VR/VrLibreHaptics.c" \
-    -lm -o "${TEST_BIN}"
+    -lm -lpthread -o "${TEST_BIN}"
 "${TEST_BIN}"
 rm -f "${TEST_BIN}"
 

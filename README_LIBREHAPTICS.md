@@ -70,3 +70,13 @@ Every outgoing parametric `LH_EventPacket` from Lambda1VR automatically stamps a
 
 Output APK:
 `Projects/Android/build/outputs/apk/release/lambda1vr-release.apk`
+
+---
+
+## EMS Safety Notice
+
+Some weapons and hit events include EMS modality hints (`LH_FLAG_PREFER_EMS`) for compatible suits (such as OWO). Do not use EMS hardware if you have a pacemaker, implanted medical device, heart condition, or epilepsy, or if you are pregnant. You can disable EMS at any time in LibreHaptics Player Lite settings.
+
+## Disclaimer
+
+This is an unofficial community integration and is not affiliated with, endorsed by, or sponsored by Valve Corporation or Team Beef. All trademarks belong to their respective owners.

@@ -22,6 +22,27 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
+#include <pthread.h>
+
+static pthread_mutex_t g_lh_mutex;
+static pthread_once_t  g_lh_mutex_once = PTHREAD_ONCE_INIT;
+
+static void lh_mutex_init_once(void) {
+    pthread_mutexattr_t attr;
+    pthread_mutexattr_init(&attr);
+    pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&g_lh_mutex, &attr);
+    pthread_mutexattr_destroy(&attr);
+}
+
+static void lh_lock(void) {
+    pthread_once(&g_lh_mutex_once, lh_mutex_init_once);
+    pthread_mutex_lock(&g_lh_mutex);
+}
+
+static void lh_unlock(void) {
+    pthread_mutex_unlock(&g_lh_mutex);
+}
 
 #ifndef LH_STANDALONE_TEST
 #include <common/common.h>
@@ -126,8 +147,14 @@ static LH_RuntimeState g_lh = { 0 };
 
 #ifdef LH_STANDALONE_TEST
 static uint64_t g_lh_test_now_ms = 0ULL;
-void LH_L1VR_SetTestNowMs(uint64_t now_ms) {
+static void LH_L1VR_SetTestNowMs_unlocked(uint64_t now_ms) {
     g_lh_test_now_ms = now_ms;
+}
+
+void LH_L1VR_SetTestNowMs(uint64_t now_ms) {
+    lh_lock();
+    LH_L1VR_SetTestNowMs_unlocked(now_ms);
+    lh_unlock();
 }
 #endif
 
@@ -485,16 +512,7 @@ static void lh_emit_weapon_recoil(
  * Damage Processing (GoldSrc 12B Damage Message)
  * ============================================================================ */
 
-bool LH_L1VR_ProcessDamage(
-    int armor_dmg,
-    int health_dmg,
-    uint32_t bits_damage,
-    const float vec_from[3],
-    const float player_origin[3],
-    float view_ofs_z,
-    float torso_yaw_deg,
-    int prev_armor_value
-) {
+static bool LH_L1VR_ProcessDamage_unlocked(int armor_dmg, int health_dmg, uint32_t bits_damage, const float vec_from[3], const float player_origin[3], float view_ofs_z, float torso_yaw_deg, int prev_armor_value) {
     int total_dmg = armor_dmg + health_dmg;
     if (total_dmg <= 0) {
         return false;
@@ -840,19 +858,18 @@ bool LH_L1VR_ProcessDamage(
     return true;
 }
 
+bool LH_L1VR_ProcessDamage(int armor_dmg, int health_dmg, uint32_t bits_damage, const float vec_from[3], const float player_origin[3], float view_ofs_z, float torso_yaw_deg, int prev_armor_value) {
+    lh_lock();
+    bool lh_res = LH_L1VR_ProcessDamage_unlocked(armor_dmg, health_dmg, bits_damage, vec_from, player_origin, view_ofs_z, torso_yaw_deg, prev_armor_value);
+    lh_unlock();
+    return lh_res;
+}
+
 /* ============================================================================
  * Weapon Events Processing (CL_FireEvent -> events/<name>.sc)
  * ============================================================================ */
 
-bool LH_L1VR_ProcessWeaponEvent(
-    const char *event_name,
-    float fparam1,
-    int iparam1,
-    int bparam1,
-    int bparam2,
-    bool is_left_handed,
-    bool is_stabilised
-) {
+static bool LH_L1VR_ProcessWeaponEvent_unlocked(const char *event_name, float fparam1, int iparam1, int bparam1, int bparam2, bool is_left_handed, bool is_stabilised) {
     if (!event_name || event_name[0] == '\0') return false;
 
     uint64_t now = lh_now_ms();
@@ -1085,17 +1102,18 @@ bool LH_L1VR_ProcessWeaponEvent(
     return false;
 }
 
+bool LH_L1VR_ProcessWeaponEvent(const char *event_name, float fparam1, int iparam1, int bparam1, int bparam2, bool is_left_handed, bool is_stabilised) {
+    lh_lock();
+    bool lh_res = LH_L1VR_ProcessWeaponEvent_unlocked(event_name, fparam1, iparam1, bparam1, bparam2, is_left_handed, is_stabilised);
+    lh_unlock();
+    return lh_res;
+}
+
 /* ============================================================================
  * 3D Nearby Explosions (TE_EXPLOSION / TE_EXPLOSION2 / TE_TAREXPLOSION)
  * ============================================================================ */
 
-bool LH_L1VR_ProcessExplosion(
-    const float explosion_pos[3],
-    float scale,
-    const float player_origin[3],
-    float view_ofs_z,
-    float torso_yaw_deg
-) {
+static bool LH_L1VR_ProcessExplosion_unlocked(const float explosion_pos[3], float scale, const float player_origin[3], float view_ofs_z, float torso_yaw_deg) {
     if (!explosion_pos || !player_origin) return false;
 
     uint64_t now = lh_now_ms();
@@ -1153,22 +1171,18 @@ bool LH_L1VR_ProcessExplosion(
     return true;
 }
 
+bool LH_L1VR_ProcessExplosion(const float explosion_pos[3], float scale, const float player_origin[3], float view_ofs_z, float torso_yaw_deg) {
+    lh_lock();
+    bool lh_res = LH_L1VR_ProcessExplosion_unlocked(explosion_pos, scale, player_origin, view_ofs_z, torso_yaw_deg);
+    lh_unlock();
+    return lh_res;
+}
+
 /* ============================================================================
  * Sound-Driven World & VR Melee Cues (S_StartSound)
  * ============================================================================ */
 
-bool LH_L1VR_ProcessSound(
-    const char *sound_name,
-    const float sound_pos[3],
-    bool is_local_player,
-    const float player_origin[3],
-    float view_ofs_z,
-    float torso_yaw_deg,
-    bool is_left_handed,
-    bool is_stabilised,
-    bool footsteps_enabled,
-    float fvol
-) {
+static bool LH_L1VR_ProcessSound_unlocked(const char *sound_name, const float sound_pos[3], bool is_local_player, const float player_origin[3], float view_ofs_z, float torso_yaw_deg, bool is_left_handed, bool is_stabilised, bool footsteps_enabled, float fvol) {
     if (!sound_name || sound_name[0] == '\0') return false;
 
     /* Fast prefix check to reject 95% of unrelated world sounds in O(1) */
@@ -1479,22 +1493,18 @@ bool LH_L1VR_ProcessSound(
     return false;
 }
 
+bool LH_L1VR_ProcessSound(const char *sound_name, const float sound_pos[3], bool is_local_player, const float player_origin[3], float view_ofs_z, float torso_yaw_deg, bool is_left_handed, bool is_stabilised, bool footsteps_enabled, float fvol) {
+    lh_lock();
+    bool lh_res = LH_L1VR_ProcessSound_unlocked(sound_name, sound_pos, is_local_player, player_origin, view_ofs_z, torso_yaw_deg, is_left_handed, is_stabilised, footsteps_enabled, fvol);
+    lh_unlock();
+    return lh_res;
+}
+
 /* ============================================================================
  * Frame-Ticked Continuous Systems (Heartbeat, Egon Sustain, Long-Jump, Tram)
  * ============================================================================ */
 
-void LH_L1VR_ProcessFrameState(
-    uint64_t now_ms,
-    bool in_game,
-    bool is_dead,
-    int health,
-    int water_level,
-    bool on_ground,
-    const float velocity[3],
-    bool is_left_handed,
-    bool is_stabilised,
-    bool heartbeat_enabled
-) {
+static void LH_L1VR_ProcessFrameState_unlocked(uint64_t now_ms, bool in_game, bool is_dead, int health, int water_level, bool on_ground, const float velocity[3], bool is_left_handed, bool is_stabilised, bool heartbeat_enabled) {
     if (!in_game || is_dead) {
         lh_stop_egon_if_active();
         g_lh.next_heartbeat_dub_ms = 0;
@@ -1522,7 +1532,7 @@ void LH_L1VR_ProcessFrameState(
     if (g_lh.egon_firing) {
         if (now_ms - g_lh.egon_start_ms > 6000ULL) {
             lh_stop_egon_if_active();
-        } else if (now_ms - g_lh.last_egon_pulse_ms >= 68ULL) {
+        } else if (now_ms - g_lh.last_egon_pulse_ms >= 45ULL) {
             g_lh.last_egon_pulse_ms = now_ms;
             bool right_hand = !is_left_handed;
             float dom_arm_x = right_hand ? LH_TCS_ARM_X : -LH_TCS_ARM_X;
@@ -1655,6 +1665,12 @@ void LH_L1VR_ProcessFrameState(
         );
         lh_emit_one("UnderwaterPressure", &pkt);
     }
+}
+
+void LH_L1VR_ProcessFrameState(uint64_t now_ms, bool in_game, bool is_dead, int health, int water_level, bool on_ground, const float velocity[3], bool is_left_handed, bool is_stabilised, bool heartbeat_enabled) {
+    lh_lock();
+    LH_L1VR_ProcessFrameState_unlocked(now_ms, in_game, is_dead, health, water_level, on_ground, velocity, is_left_handed, is_stabilised, heartbeat_enabled);
+    lh_unlock();
 }
 
 /* ============================================================================
@@ -1892,7 +1908,7 @@ static void lh_handle_user_message_internal(
  * Interactive Test Effects (lh_test <effect>)
  * ============================================================================ */
 
-bool LH_L1VR_TriggerTestEffect(const char *effect_name, bool is_left_handed, bool is_stabilised) {
+static bool LH_L1VR_TriggerTestEffect_unlocked(const char *effect_name, bool is_left_handed, bool is_stabilised) {
     if (!effect_name || effect_name[0] == '\0') return false;
 
     const float origin[3] = { 0.0f, 0.0f, 0.0f };
@@ -1999,7 +2015,14 @@ bool LH_L1VR_TriggerTestEffect(const char *effect_name, bool is_left_handed, boo
     return false;
 }
 
-void LH_L1VR_ResetState(void) {
+bool LH_L1VR_TriggerTestEffect(const char *effect_name, bool is_left_handed, bool is_stabilised) {
+    lh_lock();
+    bool lh_res = LH_L1VR_TriggerTestEffect_unlocked(effect_name, is_left_handed, is_stabilised);
+    lh_unlock();
+    return lh_res;
+}
+
+static void LH_L1VR_ResetState_unlocked(void) {
     bool was_init = g_lh.initialized;
     bool was_dbg = g_lh.debug_logging;
     lh_stop_egon_if_active();
@@ -2008,6 +2031,12 @@ void LH_L1VR_ResetState(void) {
     g_lh.debug_logging = was_dbg;
     g_lh.last_health = 100;
     g_lh.last_battery = -1;
+}
+
+void LH_L1VR_ResetState(void) {
+    lh_lock();
+    LH_L1VR_ResetState_unlocked();
+    lh_unlock();
 }
 
 /* ============================================================================
@@ -2088,7 +2117,7 @@ static void LH_Test_f(void) {
     }
 }
 
-void LH_L1VR_Init(void) {
+static void LH_L1VR_Init_unlocked(void) {
     if (g_lh.initialized) return;
 
     LH_L1VR_ResetState();
@@ -2111,14 +2140,26 @@ void LH_L1VR_Init(void) {
     ALOGV("[LibreHaptics] Initialized UDP bridge -> %s:%d", g_lh_synced_host, g_lh_synced_port);
 }
 
-void LH_L1VR_Shutdown(void) {
+void LH_L1VR_Init(void) {
+    lh_lock();
+    LH_L1VR_Init_unlocked();
+    lh_unlock();
+}
+
+static void LH_L1VR_Shutdown_unlocked(void) {
     if (!g_lh.initialized) return;
     lh_stop_egon_if_active();
     g_lh.initialized = false;
     lh_udp_shutdown();
 }
 
-void LH_L1VR_OnFrame(void) {
+void LH_L1VR_Shutdown(void) {
+    lh_lock();
+    LH_L1VR_Shutdown_unlocked();
+    lh_unlock();
+}
+
+static void LH_L1VR_OnFrame_unlocked(void) {
     if (!g_lh.initialized) return;
 
     lh_sync_cvars_if_needed();
@@ -2144,7 +2185,13 @@ void LH_L1VR_OnFrame(void) {
     );
 }
 
-void LH_L1VR_OnUserMessage(const char *msg_name, int size, const void *buf) {
+void LH_L1VR_OnFrame(void) {
+    lh_lock();
+    LH_L1VR_OnFrame_unlocked();
+    lh_unlock();
+}
+
+static void LH_L1VR_OnUserMessage_unlocked(const char *msg_name, int size, const void *buf) {
     if (!g_lh.initialized || !msg_name || !buf || size <= 0) return;
 
     bool geiger_on = (lh_geiger == NULL || lh_geiger->integer != 0);
@@ -2160,7 +2207,13 @@ void LH_L1VR_OnUserMessage(const char *msg_name, int size, const void *buf) {
     );
 }
 
-void LH_L1VR_OnClientEvent(const char *event_name, const struct event_args_s *args) {
+void LH_L1VR_OnUserMessage(const char *msg_name, int size, const void *buf) {
+    lh_lock();
+    LH_L1VR_OnUserMessage_unlocked(msg_name, size, buf);
+    lh_unlock();
+}
+
+static void LH_L1VR_OnClientEvent_unlocked(const char *event_name, const struct event_args_s *args) {
     if (!g_lh.initialized || !event_name || !args) return;
 
     /* Only emit weapon recoil for the local VR player */
@@ -2179,7 +2232,13 @@ void LH_L1VR_OnClientEvent(const char *event_name, const struct event_args_s *ar
     );
 }
 
-void LH_L1VR_OnExplosion(const float pos[3], float scale) {
+void LH_L1VR_OnClientEvent(const char *event_name, const struct event_args_s *args) {
+    lh_lock();
+    LH_L1VR_OnClientEvent_unlocked(event_name, args);
+    lh_unlock();
+}
+
+static void LH_L1VR_OnExplosion_unlocked(const float pos[3], float scale) {
     if (!g_lh.initialized || !pos) return;
     if (cls.state != ca_active) return;
 
@@ -2192,7 +2251,13 @@ void LH_L1VR_OnExplosion(const float pos[3], float scale) {
     );
 }
 
-void LH_L1VR_OnTeleport(const float pos[3]) {
+void LH_L1VR_OnExplosion(const float pos[3], float scale) {
+    lh_lock();
+    LH_L1VR_OnExplosion_unlocked(pos, scale);
+    lh_unlock();
+}
+
+static void LH_L1VR_OnTeleport_unlocked(const float pos[3]) {
     if (!g_lh.initialized || !pos) return;
     if (cls.state != ca_active) return;
 
@@ -2209,7 +2274,13 @@ void LH_L1VR_OnTeleport(const float pos[3]) {
     lh_emit_one("Teleport", &pkt);
 }
 
-void LH_L1VR_OnSound(const char *sound_name, const float pos[3], int entnum, float fvol) {
+void LH_L1VR_OnTeleport(const float pos[3]) {
+    lh_lock();
+    LH_L1VR_OnTeleport_unlocked(pos);
+    lh_unlock();
+}
+
+static void LH_L1VR_OnSound_unlocked(const char *sound_name, const float pos[3], int entnum, float fvol) {
     if (!g_lh.initialized || !sound_name) return;
     if (cls.state != ca_active) return;
 
@@ -2230,7 +2301,13 @@ void LH_L1VR_OnSound(const char *sound_name, const float pos[3], int entnum, flo
     );
 }
 
-void LH_L1VR_OnBackpackHover(bool is_off_hand) {
+void LH_L1VR_OnSound(const char *sound_name, const float pos[3], int entnum, float fvol) {
+    lh_lock();
+    LH_L1VR_OnSound_unlocked(sound_name, pos, entnum, fvol);
+    lh_unlock();
+}
+
+static void LH_L1VR_OnBackpackHover_unlocked(bool is_off_hand) {
     if (!g_lh.initialized) return;
     uint64_t now = lh_now_ms();
     if (now - g_lh.last_backpack_hover_ms < 250ULL) return;
@@ -2248,7 +2325,13 @@ void LH_L1VR_OnBackpackHover(bool is_off_hand) {
     lh_emit_one("BackpackHover", &pkt);
 }
 
-void LH_L1VR_OnBackpackAction(bool draw_weapon) {
+void LH_L1VR_OnBackpackHover(bool is_off_hand) {
+    lh_lock();
+    LH_L1VR_OnBackpackHover_unlocked(is_off_hand);
+    lh_unlock();
+}
+
+static void LH_L1VR_OnBackpackAction_unlocked(bool draw_weapon) {
     if (!g_lh.initialized) return;
     bool right_shoulder = !lh_is_left_handed_engine();
     LH_EventPacket pkt = lh_make_packet(
@@ -2266,34 +2349,100 @@ void LH_L1VR_OnBackpackAction(bool draw_weapon) {
     lh_emit_one(draw_weapon ? "BackpackDraw" : "BackpackHolster", &pkt);
 }
 
+void LH_L1VR_OnBackpackAction(bool draw_weapon) {
+    lh_lock();
+    LH_L1VR_OnBackpackAction_unlocked(draw_weapon);
+    lh_unlock();
+}
+
 #else /* LH_STANDALONE_TEST */
 
-void LH_L1VR_Init(void) {
+static void LH_L1VR_Init_unlocked(void) {
     LH_L1VR_ResetState();
     g_lh.initialized = true;
     (void)lh_udp_send_set_active_game("standalone-Lambda1VR");
 }
 
-void LH_L1VR_Shutdown(void) {
+void LH_L1VR_Init(void) {
+    lh_lock();
+    LH_L1VR_Init_unlocked();
+    lh_unlock();
+}
+
+static void LH_L1VR_Shutdown_unlocked(void) {
     lh_stop_egon_if_active();
     g_lh.initialized = false;
     lh_udp_shutdown();
 }
 
-void LH_L1VR_OnFrame(void) {}
-void LH_L1VR_OnUserMessage(const char *msg_name, int size, const void *buf) {
+void LH_L1VR_Shutdown(void) {
+    lh_lock();
+    LH_L1VR_Shutdown_unlocked();
+    lh_unlock();
+}
+
+static void LH_L1VR_OnFrame_unlocked(void) {}
+
+void LH_L1VR_OnFrame(void) {
+    lh_lock();
+    LH_L1VR_OnFrame_unlocked();
+    lh_unlock();
+}
+static void LH_L1VR_OnUserMessage_unlocked(const char *msg_name, int size, const void *buf) {
     const float origin[3] = { 0.0f, 0.0f, 0.0f };
     lh_handle_user_message_internal(msg_name, size, buf, origin, 28.0f, 0.0f, false, true);
 }
-void LH_L1VR_OnClientEvent(const char *event_name, const struct event_args_s *args) {
+
+void LH_L1VR_OnUserMessage(const char *msg_name, int size, const void *buf) {
+    lh_lock();
+    LH_L1VR_OnUserMessage_unlocked(msg_name, size, buf);
+    lh_unlock();
+}
+static void LH_L1VR_OnClientEvent_unlocked(const char *event_name, const struct event_args_s *args) {
     (void)event_name; (void)args;
 }
-void LH_L1VR_OnExplosion(const float pos[3], float scale) { (void)pos; (void)scale; }
-void LH_L1VR_OnTeleport(const float pos[3]) { (void)pos; }
-void LH_L1VR_OnSound(const char *sound_name, const float pos[3], int entnum, float fvol) {
+
+void LH_L1VR_OnClientEvent(const char *event_name, const struct event_args_s *args) {
+    lh_lock();
+    LH_L1VR_OnClientEvent_unlocked(event_name, args);
+    lh_unlock();
+}
+static void LH_L1VR_OnExplosion_unlocked(const float pos[3], float scale) { (void)pos; (void)scale; }
+
+void LH_L1VR_OnExplosion(const float pos[3], float scale) {
+    lh_lock();
+    LH_L1VR_OnExplosion_unlocked(pos, scale);
+    lh_unlock();
+}
+static void LH_L1VR_OnTeleport_unlocked(const float pos[3]) { (void)pos; }
+
+void LH_L1VR_OnTeleport(const float pos[3]) {
+    lh_lock();
+    LH_L1VR_OnTeleport_unlocked(pos);
+    lh_unlock();
+}
+static void LH_L1VR_OnSound_unlocked(const char *sound_name, const float pos[3], int entnum, float fvol) {
     (void)sound_name; (void)pos; (void)entnum; (void)fvol;
 }
-void LH_L1VR_OnBackpackHover(bool is_off_hand) { (void)is_off_hand; }
-void LH_L1VR_OnBackpackAction(bool draw_weapon) { (void)draw_weapon; }
+
+void LH_L1VR_OnSound(const char *sound_name, const float pos[3], int entnum, float fvol) {
+    lh_lock();
+    LH_L1VR_OnSound_unlocked(sound_name, pos, entnum, fvol);
+    lh_unlock();
+}
+static void LH_L1VR_OnBackpackHover_unlocked(bool is_off_hand) { (void)is_off_hand; }
+
+void LH_L1VR_OnBackpackHover(bool is_off_hand) {
+    lh_lock();
+    LH_L1VR_OnBackpackHover_unlocked(is_off_hand);
+    lh_unlock();
+}
+static void LH_L1VR_OnBackpackAction_unlocked(bool draw_weapon) { (void)draw_weapon; }
+
+void LH_L1VR_OnBackpackAction(bool draw_weapon) {
+    lh_lock();
+    LH_L1VR_OnBackpackAction_unlocked(draw_weapon);
+    lh_unlock();
+}
 
 #endif /* LH_STANDALONE_TEST */
